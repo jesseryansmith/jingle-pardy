@@ -139,16 +139,39 @@ window.JPAudio = (() => {
     'G2:1 D3:1 G2:1 D3:1  A2:1 E3:1 G2:1 D3:1  C3:1 G2:1 A2:1 E3:1  D3:1 A2:1 D3:1 F#2:1 ' +
     'G2:1 D3:1 G2:1 D3:1  C3:1 G2:1 E2:1 B2:1  D3:1 A2:1 D3:1 A2:1  G2:1 D3:1 G2:2';
 
+  const SILENT_MEL =
+    'G5:1.5 A5:.5 G5:1 E5:3  G5:1.5 A5:.5 G5:1 E5:3  D6:2 D6:1 B5:3  C6:2 C6:1 G5:3 ' +
+    'A5:2 A5:1 C6:1.5 B5:.5 A5:1  G5:1.5 A5:.5 G5:1 E5:3  A5:2 A5:1 C6:1.5 B5:.5 A5:1  G5:1.5 A5:.5 G5:1 E5:3 ' +
+    'D6:2 D6:1 F6:1.5 D6:.5 B5:1  C6:3 E6:3  C6:1 G5:1 E5:1 G5:1.5 F5:.5 D5:1  C5:6';
+  const SILENT_BASS =
+    'C3:3 C3:3 C3:3 C3:3 G2:3 G2:3 C3:3 C3:3 ' +
+    'F2:3 F2:3 C3:3 C3:3 F2:3 F2:3 C3:3 C3:3 ' +
+    'G2:3 G2:3 C3:3 C3:3 C3:3 G2:3 C3:6';
+  // Original "Snowfall Waltz"
+  const WALTZ_MEL =
+    'A5:2 G5:1  F5:1 A5:1 C6:1  D6:2 C6:1  A5:3  Bb5:2 A5:1  G5:1 F5:1 G5:1  A5:2 F5:1  C5:3 ' +
+    'A5:2 G5:1  F5:1 A5:1 C6:1  D6:1 F6:1 E6:1  D6:2 C6:1  Bb5:1 A5:1 G5:1  C6:1 Bb5:1 A5:1  G5:2 E5:1  F5:3';
+  const WALTZ_BASS =
+    'F2:3 F2:3 Bb2:3 F2:3 Bb2:3 C3:3 D3:3 C3:3 F2:3 F2:3 Bb2:3 Bb2:3 G2:3 C3:3 C3:3 F2:3';
+  const F_ = 'F3+A3+C4', BB = 'F3+Bb3+D4', C7 = 'E3+Bb3+C4', DM = 'F3+A3+D4', GM = 'G3+Bb3+D4';
+  const pah = (c) => `R:1 ${c}:1 ${c}:1`;
+  const WALTZ_PAH = [F_, F_, BB, F_, BB, C7, DM, C7, F_, F_, BB, BB, GM, C7, C7, F_].map(pah).join(' ');
+
   const SONGS = {
     jingle: { bpm: 160, beats: 64, tracks: [T('box', JINGLE_MEL, 1), T('bell', JINGLE_MEL, 0.45, 1), T('bass', JINGLE_BASS, 0.9), P('sleigh', 1, 0, 0.55), P('shaker', 1, 0.5, 0.6)] },
     deck: { bpm: 132, beats: 64, tracks: [T('box', DECK_MEL, 1), T('bell', DECK_MEL, 0.35, 1), T('bass', DECK_BASS, 0.9), P('sleigh', 2, 1, 0.55)] },
     deckSoft: { bpm: 96, beats: 64, tracks: [T('box', DECK_MEL, 0.9), T('bass', DECK_BASS, 0.6)] },
-    think: { bpm: 128, beats: 64, tracks: [T('pluck', THINK_MEL, 1), T('box', THINK_MEL, 0.4, 1), T('bass', THINK_BASS, 0.85), P('shaker', 0.5, 0, 0.7), P('sleigh', 2, 1, 0.5), P('block', 4, 0, 0.6)] },
+    think: { bpm: 128, beats: 64, tracks: [T('pluck', THINK_MEL + ' ' + THINK_MEL, 1), T('box', THINK_MEL + ' ' + THINK_MEL, 0.4, 1), T('bass', THINK_BASS + ' ' + THINK_BASS, 0.85), P('shaker', 0.5, 0, 0.7), P('sleigh', 2, 1, 0.5), P('block', 4, 0, 0.6)] },
+    jingleSoft: { bpm: 132, beats: 64, tracks: [T('box', JINGLE_MEL, 0.85), T('bass', JINGLE_BASS, 0.6), P('shaker', 2, 1, 0.35)] },
+    silent: { bpm: 96, beats: 72, tracks: [T('box', SILENT_MEL, 0.85), T('bell', SILENT_MEL, 0.2, -1), T('bass', SILENT_BASS, 0.55)] },
+    waltz: { bpm: 132, beats: 48, tracks: [T('box', WALTZ_MEL, 0.9), T('box', WALTZ_PAH, 0.35), T('bass', WALTZ_BASS, 0.6)] },
+    wishSoft: { bpm: 120, beats: 48, tracks: [T('box', WISH_MEL + ' ' + WISH_MEL, 0.85), T('bass', WISH_BASS + ' ' + WISH_BASS, 0.6)] },
     wish: { bpm: 150, beats: 48, tracks: [T('box', WISH_MEL + ' ' + WISH_MEL, 1), T('bell', WISH_MEL + ' ' + WISH_MEL, 0.5, 1), T('bass', WISH_BASS + ' ' + WISH_BASS, 0.9), P('sleigh', 1, 0, 0.6)] },
   };
   const PLAYLISTS = {
     lobby: { songs: ['jingle', 'deck'], loop: true },
     betting: { songs: ['deckSoft'], loop: true },
+    background: { songs: ['jingleSoft', 'waltz', 'silent', 'deckSoft', 'wishSoft'], loop: true },
     think: { songs: ['think'], loop: false },
     celebrate: { songs: ['wish'], loop: true },
   };
@@ -170,15 +193,22 @@ window.JPAudio = (() => {
 
   // ---------- music player ----------
   let cur = null;
-  function music(name) {
+  // level: 1 = full; lower values duck the music (e.g. while a clue is read)
+  function music(name, level = 1) {
     const want = prefs.music ? name || null : null;
-    if ((cur && cur.name) === want) return;
+    if ((cur && cur.name) === want) {
+      if (cur && cur.level !== level) {
+        cur.level = level;
+        try { cur.g.gain.cancelScheduledValues(now()); cur.g.gain.setValueAtTime(cur.g.gain.value, now()); cur.g.gain.linearRampToValueAtTime(level, now() + 0.6); } catch {}
+      }
+      return;
+    }
     stopMusic();
     if (!want || !PLAYLISTS[want]) return;
     if (!ensure()) return;
     const list = PLAYLISTS[want];
-    const g = ctx.createGain(); g.gain.value = 1; g.connect(musicBus);
-    const me = { name: want, g, timer: null, i: 0 };
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, now()); g.gain.linearRampToValueAtTime(level, now() + 0.8); g.connect(musicBus);
+    const me = { name: want, g, timer: null, i: 0, level };
     cur = me;
     let t = now() + 0.12;
     const step = () => {
@@ -257,5 +287,5 @@ window.JPAudio = (() => {
     if (changedMusic && !m) stopMusic(0.3);
   }
 
-  return { unlock: () => { ensure(); }, music, stopMusic, sfx, setPrefs, renderOffline, songs: SONGS };
+  return { unlock: () => { ensure(); }, music, stopMusic, sfx, setPrefs, renderOffline, songs: SONGS, current: () => (cur ? { name: cur.name, level: cur.level } : null) };
 })();

@@ -308,6 +308,8 @@
       h('div', { class: 'h-row' },
         h('button', { class: 'btn sm' + (au.music ? '' : ' off'), onclick: () => send({ type: 'setAudio', music: !au.music }) }, au.music ? '🎵 Music: on' : '🎵 Music: off'),
         h('button', { class: 'btn sm' + (au.sfx ? '' : ' off'), onclick: () => send({ type: 'setAudio', sfx: !au.sfx }) }, au.sfx ? '🔔 Sound effects: on' : '🔔 Sound effects: off')),
+      au.music ? h('div', { class: 'h-row' },
+        h('button', { class: 'btn sm' + (au.board !== false ? '' : ' off'), onclick: () => send({ type: 'setAudio', board: au.board === false }) }, au.board !== false ? '🎄 Music during board & clues: on' : '🎄 Music during board & clues: off')) : null,
       fix));
     return root;
   }
@@ -338,7 +340,7 @@
     store.set('jp_room', ROOM);
     const SK = 'jp_state_' + ROOM, HK = 'jp_hist_' + ROOM;
     const initial = (v = 0) => ({
-      gid: Math.random().toString(36).slice(2, 8), v, room: ROOM, phase: 'lobby', local: false, audio: { music: true, sfx: true },
+      gid: Math.random().toString(36).slice(2, 8), v, room: ROOM, phase: 'lobby', local: false, audio: { music: true, sfx: true, board: true },
       players: PLAYERS.map((p) => ({ id: p.id, score: 0 })),
       control: null, used: {}, clue: null, buzz: { open: false, winner: null, locked: [] }, result: null, final: null,
     });
@@ -401,7 +403,7 @@
       switch (t) {
         case 'start':
           if (S.phase !== 'lobby') return false;
-          S.phase = 'board'; S.control = PLAYERS[Math.floor(Math.random() * PLAYERS.length)].id; SFX.fanfare(); return true;
+          S.phase = 'board'; S.control = PLAYERS[Math.floor(Math.random() * PLAYERS.length)].id; SFX.fanfare(); holdMusicUntil = Date.now() + 2000; return true;
         case 'pick': {
           const k = keyOf(m.c, m.r);
           if (S.phase !== 'board' || S.used[k] || !C.categories[m.c] || VALUES[m.r] == null) return false;
@@ -483,7 +485,7 @@
         case 'reset': { const local = S.local, audio = S.audio; S = initial(S.v + 1); S.local = local; S.audio = audio; hist = []; return true; }
         case 'setLocal': S.local = !!m.on; return true;
         case 'setAudio':
-          S.audio = { ...S.audio, ...(m.music != null ? { music: !!m.music } : {}), ...(m.sfx != null ? { sfx: !!m.sfx } : {}) }; return true;
+          S.audio = { ...S.audio, ...(m.music != null ? { music: !!m.music } : {}), ...(m.sfx != null ? { sfx: !!m.sfx } : {}), ...(m.board != null ? { board: !!m.board } : {}) }; return true;
       }
       return false;
     }
@@ -658,14 +660,18 @@
         window.JPAudio.music(null); clearTimeout(holdTimer);
         holdTimer = setTimeout(syncAudio, holdMusicUntil - Date.now() + 20); return;
       }
-      let track = null;
+      let track = null, level = 1;
+      const bg = S.audio.board !== false;
       if (S.phase === 'lobby') track = 'lobby';
+      else if (S.phase === 'board' && bg) { track = 'background'; level = 0.8; }
+      else if (S.phase === 'clue' && bg) { track = 'background'; level = 0.4; }
+      else if (S.phase === 'reveal' && bg) { track = 'background'; level = 0.65; }
       else if (S.phase === 'final_cat') track = 'betting';
       else if (S.phase === 'final_clue' && !S.final.timeUp && S.final.endsAt - Date.now() > (C.finalSeconds - 2) * 1000) track = 'think';
       else if (S.phase === 'final_clue' && !S.final.timeUp && currentTrack === 'think') track = 'think';
       else if (S.phase === 'results') track = 'celebrate';
       currentTrack = track;
-      window.JPAudio.music(track);
+      window.JPAudio.music(track, level);
     }
     let currentTrack = null;
 
