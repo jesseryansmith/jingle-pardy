@@ -39,6 +39,7 @@ button { font: inherit; color: inherit; }
 .btn.yes { background: linear-gradient(#2fae63, #1a7c43); }
 .btn.no { background: linear-gradient(#e0434f, #a51d2a); }
 .btn.danger { background: #a51d2a55; border-color: #e0434f88; }
+.btn.off { opacity: 0.6; }
 .btn.armed { background: #c47f12; border-color: #ffd25a; }
 .dot { display: inline-block; width: 0.6em; height: 0.6em; border-radius: 50%; margin-right: 0.35em; vertical-align: 0.1em; }
 .dot.on { background: #3ee07e; box-shadow: 0 0 6px #3ee07e; }

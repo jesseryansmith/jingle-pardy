@@ -88,38 +88,8 @@
     });
   }, 200);
 
-  // ---------- sound (board only) ----------
-  const SFX = (() => {
-    let ctx = null;
-    function ac() {
-      if (!ctx) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ctx = new A(); }
-      if (ctx.state === 'suspended') ctx.resume();
-      return ctx;
-    }
-    function tone(freq, start, dur, type = 'sine', gain = 0.18) {
-      const c = ac(); if (!c) return;
-      const o = c.createOscillator(), g = c.createGain();
-      o.type = type; o.frequency.value = freq;
-      const t = c.currentTime + start;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(gain, t + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      o.connect(g); g.connect(c.destination);
-      o.start(t); o.stop(t + dur + 0.05);
-    }
-    const bells = (fs, step = 0.09, dur = 0.5) => fs.forEach((f, i) => { tone(f, i * step, dur, 'triangle', 0.16); tone(f * 2.01, i * step, dur * 0.5, 'sine', 0.05); });
-    return {
-      unlock: () => { const c = ac(); if (c) tone(1, 0, 0.01, 'sine', 0.0002); },
-      pick: () => bells([784, 988, 1175], 0.07, 0.35),
-      open: () => bells([1319, 1568], 0.06, 0.3),
-      buzz: () => { tone(880, 0, 0.1, 'square', 0.07); bells([1175, 1568], 0.08, 0.4); },
-      correct: () => bells([523, 659, 784, 1047], 0.1, 0.6),
-      wrong: () => { tone(233, 0, 0.25, 'sawtooth', 0.06); tone(185, 0.22, 0.45, 'sawtooth', 0.06); },
-      tick: () => tone(1250, 0, 0.05, 'sine', 0.05),
-      timeUp: () => bells([392, 523, 659, 784], 0.03, 1.0),
-      fanfare: () => bells([523, 659, 784, 1047, 784, 1047, 1319], 0.12, 0.7),
-    };
-  })();
+  // ---------- sound (board only; see music.js) ----------
+  const SFX = window.JPAudio.sfx;
 
   // ---------- falling snow / confetti ----------
   function startSnow() {
@@ -332,8 +302,12 @@
       h('div', { class: 'h-row' },
         h('a', { class: 'btn sm', href: urlFor('key', P.room), target: '_blank' }, '📋 Answer key'),
         P.phase !== 'lobby' && P.phase !== 'results' ? confirmBtn('Reset whole game', 'btn sm danger', () => send({ type: 'reset' })) : null));
+    const au = P.audio || { music: true, sfx: true };
     root.append(h('div', { class: 'h-foot' },
       h('button', { class: 'btn', disabled: !P.histLen, onclick: () => send({ type: 'undo' }) }, '↩︎ Undo last step'),
+      h('div', { class: 'h-row' },
+        h('button', { class: 'btn sm' + (au.music ? '' : ' off'), onclick: () => send({ type: 'setAudio', music: !au.music }) }, au.music ? '🎵 Music: on' : '🎵 Music: off'),
+        h('button', { class: 'btn sm' + (au.sfx ? '' : ' off'), onclick: () => send({ type: 'setAudio', sfx: !au.sfx }) }, au.sfx ? '🔔 Sound effects: on' : '🔔 Sound effects: off')),
       fix));
     return root;
   }
@@ -364,12 +338,13 @@
     store.set('jp_room', ROOM);
     const SK = 'jp_state_' + ROOM, HK = 'jp_hist_' + ROOM;
     const initial = (v = 0) => ({
-      gid: Math.random().toString(36).slice(2, 8), v, room: ROOM, phase: 'lobby', local: false,
+      gid: Math.random().toString(36).slice(2, 8), v, room: ROOM, phase: 'lobby', local: false, audio: { music: true, sfx: true },
       players: PLAYERS.map((p) => ({ id: p.id, score: 0 })),
       control: null, used: {}, clue: null, buzz: { open: false, winner: null, locked: [] }, result: null, final: null,
     });
     let S = store.get(SK) || initial();
     S.room = ROOM;
+    if (!S.audio) S.audio = { music: true, sfx: true };
     let hist = store.get(HK, []);
     let online = {}, conn = 'CONNECTING', sheetOpen = false, started = false, lastTick = -1, lastScene = '';
 
@@ -377,7 +352,11 @@
     const rt = connect('board', null, {
       cmd: (m) => handle(m),
       hello: () => broadcast(),
-      presence: (ps) => { online = onlineFrom(ps); broadcast(); render(); },
+      presence: (ps) => {
+        const was = online; online = onlineFrom(ps);
+        if (started && S.phase === 'lobby') PLAYERS.forEach((p, i) => { if (online[p.id] && !was[p.id]) SFX.join(i); });
+        broadcast(); render();
+      },
       status: (s) => { conn = s; render(); },
     });
     setInterval(broadcast, 3000);
@@ -412,7 +391,7 @@
       const snap = JSON.stringify(S);
       const ok = exec(m, isHost);
       if (!ok) return;
-      if (isHost && !['undo', 'openBuzz', 'reset', 'setLocal'].includes(m.type)) hist.push(snap);
+      if (isHost && !['undo', 'openBuzz', 'reset', 'setLocal', 'setAudio'].includes(m.type)) hist.push(snap);
       changed();
     }
 
@@ -433,7 +412,7 @@
           S.buzz.open = true; SFX.open(); return true;
         case 'buzz':
           if (S.phase !== 'clue' || !S.buzz.open || S.buzz.winner || S.buzz.locked.includes(m.pid) || !score(m.pid)) return false;
-          S.buzz.winner = m.pid; SFX.buzz(); return true;
+          S.buzz.winner = m.pid; SFX.buzz(PLAYERS.findIndex((p) => p.id === m.pid)); return true;
         case 'judge': {
           if (S.phase !== 'clue' || !S.buzz.winner) return false;
           const w = S.buzz.winner, val = VALUES[S.clue.r];
@@ -442,19 +421,19 @@
             S.phase = 'reveal'; S.result = { pid: w, value: val }; SFX.correct();
           } else {
             S.buzz.locked.push(w); S.buzz.winner = null; SFX.wrong();
-            if (S.buzz.locked.length >= PLAYERS.length) { S.used[keyOf(S.clue.c, S.clue.r)] = true; S.phase = 'reveal'; S.result = { pid: null }; }
+            if (S.buzz.locked.length >= PLAYERS.length) { S.used[keyOf(S.clue.c, S.clue.r)] = true; S.phase = 'reveal'; S.result = { pid: null }; setTimeout(() => SFX.none(), 700); }
           }
           return true;
         }
         case 'noAnswer':
           if (S.phase !== 'clue') return false;
-          S.used[keyOf(S.clue.c, S.clue.r)] = true; S.phase = 'reveal'; S.result = { pid: null }; S.buzz.open = false; return true;
+          S.used[keyOf(S.clue.c, S.clue.r)] = true; S.phase = 'reveal'; S.result = { pid: null }; S.buzz.open = false; SFX.none(); return true;
         case 'cancelClue':
           if (S.phase !== 'clue') return false;
           S.phase = 'board'; S.clue = null; S.buzz = { open: false, winner: null, locked: [] }; return true;
         case 'back':
           if (S.phase !== 'reveal') return false;
-          S.phase = 'board'; S.clue = null; S.result = null; return true;
+          S.phase = 'board'; S.clue = null; S.result = null; if (Object.keys(S.used).length >= TOTAL_CLUES) SFX.cleared(); return true;
         case 'adjust':
           if (!score(m.pid) || !Number.isFinite(m.delta)) return false;
           score(m.pid).score += m.delta; return true;
@@ -463,13 +442,13 @@
           S.control = m.pid; return true;
         case 'undo':
           if (!hist.length) return false;
-          { const keepLocal = S.local, v = S.v; S = JSON.parse(hist.pop()); S.local = keepLocal; S.v = v; }
+          { const keepLocal = S.local, keepAudio = S.audio, v = S.v; S = JSON.parse(hist.pop()); S.local = keepLocal; S.audio = keepAudio; S.v = v; }
           return true;
         case 'startFinal':
           if (!['board', 'reveal'].includes(S.phase)) return false;
           S.phase = 'final_cat'; S.clue = null; S.result = null;
           S.final = { wagers: {}, answers: {}, judged: {}, order: [...S.players].sort((a, b) => a.score - b.score).map((p) => p.id), idx: 0, endsAt: 0, timeUp: false };
-          SFX.fanfare(); return true;
+          SFX.finalRound(); holdMusicUntil = Date.now() + 2300; return true;
         case 'wager': {
           if (S.phase !== 'final_cat' || !score(m.pid)) return false;
           const max = Math.max(0, score(m.pid).score);
@@ -478,7 +457,7 @@
         case 'showFinalClue':
           if (S.phase !== 'final_cat') return false;
           S.players.forEach((p) => { if (S.final.wagers[p.id] == null) S.final.wagers[p.id] = 0; });
-          S.phase = 'final_clue'; S.final.endsAt = Date.now() + C.finalSeconds * 1000; S.final.timeUp = false; SFX.pick(); return true;
+          S.phase = 'final_clue'; S.final.endsAt = Date.now() + C.finalSeconds * 1000; S.final.timeUp = false; return true;
         case 'answer':
           if (S.phase !== 'final_clue' || !score(m.pid)) return false;
           if (Date.now() > S.final.endsAt + 3000) return false;
@@ -498,11 +477,13 @@
           if (S.phase !== 'final_judge') return false;
           if (S.final.judged[S.final.order[S.final.idx]] === undefined) return false;
           if (S.final.idx < S.final.order.length - 1) S.final.idx++;
-          else { S.phase = 'results'; SFX.fanfare(); setTimeout(() => confetti(), 300); }
+          else { S.phase = 'results'; setTimeout(() => confetti(), 300); }
           return true;
         }
-        case 'reset': { const local = S.local; S = initial(S.v + 1); S.local = local; hist = []; return true; }
+        case 'reset': { const local = S.local, audio = S.audio; S = initial(S.v + 1); S.local = local; S.audio = audio; hist = []; return true; }
         case 'setLocal': S.local = !!m.on; return true;
+        case 'setAudio':
+          S.audio = { ...S.audio, ...(m.music != null ? { music: !!m.music } : {}), ...(m.sfx != null ? { sfx: !!m.sfx } : {}) }; return true;
       }
       return false;
     }
@@ -513,7 +494,7 @@
       const left = S.final.endsAt - Date.now();
       const sec = Math.ceil(left / 1000);
       if (left <= 0) { S.final.timeUp = true; SFX.timeUp(); changed(); return; }
-      if (sec !== lastTick) { lastTick = sec; if (sec <= 10) SFX.tick(); }
+      if (sec !== lastTick) { lastTick = sec; if (sec <= 5) SFX.tick(); }
     }, 100);
 
     const hostSend = (m) => handle({ ...m, from: 'host' });
@@ -534,6 +515,7 @@
       if (!S.local && conn !== 'SUBSCRIBED') kids.push(h('div', { class: 'connbar' }, 'Connecting to the phones… (', conn.toLowerCase(), ')'));
       app.replaceChildren(...kids);
       fitText();
+      syncAudio();
     }
 
     function boardScreen(P) {
@@ -575,6 +557,7 @@
           right,
           P.local ? null : h('div', { class: 'qrwrap small' }, qrBox(urlFor('host', P.room)), h('div', { class: 'qrcap' }, 'Host only'))),
         h('div', { class: 'lob-foot' },
+          h('button', { class: 'btn sm', onclick: () => hostSend({ type: 'setAudio', music: !(P.audio && P.audio.music) }) }, P.audio && P.audio.music ? '🎵 Music on' : '🎵 Music off'),
           h('button', { class: 'btn sm', onclick: () => hostSend({ type: 'setLocal', on: !P.local }) }, P.local ? 'Switch to phone mode' : 'No phones? Use single-tablet mode'),
           confirmBtn('New room code', 'btn sm', () => { store.set('jp_room', newCode()); location.href = `?v=board&r=${store.get('jp_room')}`; })));
     }
@@ -666,6 +649,26 @@
         h('div', { class: 'fnote' }, `Total payout: $${total}`));
     }
 
+    // music follows the game: carols in the lobby, soft music while betting,
+    // an original 30-second tune under the final clue, and a celebration at the end
+    let holdMusicUntil = 0, holdTimer = null;
+    function syncAudio() {
+      window.JPAudio.setPrefs(S.audio);
+      if (Date.now() < holdMusicUntil) {
+        window.JPAudio.music(null); clearTimeout(holdTimer);
+        holdTimer = setTimeout(syncAudio, holdMusicUntil - Date.now() + 20); return;
+      }
+      let track = null;
+      if (S.phase === 'lobby') track = 'lobby';
+      else if (S.phase === 'final_cat') track = 'betting';
+      else if (S.phase === 'final_clue' && !S.final.timeUp && S.final.endsAt - Date.now() > (C.finalSeconds - 2) * 1000) track = 'think';
+      else if (S.phase === 'final_clue' && !S.final.timeUp && currentTrack === 'think') track = 'think';
+      else if (S.phase === 'results') track = 'celebrate';
+      currentTrack = track;
+      window.JPAudio.music(track);
+    }
+    let currentTrack = null;
+
     // shrink long category names to fit their cells
     function fitText() {
       document.querySelectorAll('.cell.cat .fit').forEach((el) => {
@@ -684,7 +687,7 @@
       h('div', { class: 'hint' }, 'Tip: mirror this iPad to the TV first (Control Center → Screen Mirroring).')));
     const go = () => {
       if (started) return; started = true;
-      SFX.unlock(); keepAwake();
+      window.JPAudio.unlock(); keepAwake();
       try { const el = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el); } catch {}
       render();
       if (S.phase === 'results') confetti();
