@@ -348,7 +348,7 @@
     S.room = ROOM;
     if (!S.audio) S.audio = { music: true, sfx: true };
     let hist = store.get(HK, []);
-    let online = {}, conn = 'CONNECTING', sheetOpen = false, started = false, lastTick = -1, lastScene = '';
+    let online = {}, conn = 'CONNECTING', sheetOpen = false, qrOpen = false, started = false, lastTick = -1, lastScene = '';
 
     startSnow();
     const rt = connect('board', null, {
@@ -515,6 +515,14 @@
         if (sheetOpen) kids.push(h('div', { class: 'sheet' }, hostPanel(P, hostSend, { local: true, close: () => { sheetOpen = false; render(); } })));
       }
       if (!S.local && conn !== 'SUBSCRIBED') kids.push(h('div', { class: 'connbar' }, 'Connecting to the phones… (', conn.toLowerCase(), ')'));
+      if (!S.local && S.phase !== 'lobby') {
+        kids.push(h('button', { class: 'roomfix' + (S.phase === 'board' ? ' atop' : ''), onclick: () => { qrOpen = !qrOpen; render(); } }, 'Room ', h('b', {}, ROOM)));
+        if (qrOpen) kids.push(h('div', { class: 'qrpop', onclick: () => { qrOpen = false; render(); } },
+          h('div', { class: 'qrpop-in' },
+            h('div', { class: 'qrwrap' }, qrBox(urlFor('play', ROOM)), h('div', { class: 'qrcap' }, 'Players')),
+            h('div', { class: 'qrwrap' }, qrBox(urlFor('host', ROOM)), h('div', { class: 'qrcap' }, 'Host'))),
+          h('div', { class: 'sub' }, 'Room ' + ROOM + ' · tap anywhere to close')));
+      }
       app.replaceChildren(...kids);
       fitText();
       syncAudio();
@@ -527,7 +535,7 @@
           h('header', { class: 'bhead' },
             h('div', { class: 'logo' }, C.title),
             h('div', { class: 'prompt' }, P.phase === 'board' && P.control ? h('span', {}, h('b', { style: `color:${pColor(P.control)}` }, pName(P.control)), Object.keys(P.used).length >= TOTAL_CLUES ? ', the board is clear! Final Round is next…' : ', pick a category!') : ''),
-            h('div', { class: 'roomtag' }, P.local ? '' : 'Room ' + P.room)),
+            h('div', { class: 'roomtag' }, '')),
           grid(P), podiums(P));
         const out = [wrap];
         if (P.phase === 'clue') out.push(clueOverlay(P));
@@ -707,6 +715,7 @@
   function hostMain() {
     document.body.classList.add('phoneview', 'hostview');
     if (!ROOM) return landing('host');
+    store.set('jp_last', { v: 'host', r: ROOM });
     let P = null, conn = 'CONNECTING', boardOn = false, lastKey = '', gid = null, lastV = -1;
     keepAwake();
     const rt = connect('host', null, {
@@ -738,6 +747,7 @@
   function playMain() {
     document.body.classList.add('phoneview', 'playerview');
     if (!ROOM) return landing('play');
+    store.set('jp_last', { v: 'play', r: ROOM });
     let pid = store.get('jp_pid_' + ROOM);
     let P = null, conn = 'CONNECTING', lastKey = '', gid = null, lastV = -1;
     let pending = false, earlyUntil = 0, tooEarly = false;
@@ -755,6 +765,15 @@
       status: (s) => { conn = s; render(); },
     });
     const send = (m) => rt.send('cmd', { ...m, from: 'player', pid });
+    // resend until the board's state confirms it (messages can occasionally drop)
+    function sendSure(m, confirmed, tries = 5) {
+      send(m);
+      let n = 0;
+      const t = setInterval(() => {
+        if (++n > tries || (P && confirmed(P))) { clearInterval(t); return; }
+        send(m);
+      }, 450);
+    }
     const me = () => P.players.find((p) => p.id === pid) || { score: 0 };
 
     function render(force) {
@@ -782,7 +801,9 @@
         return;
       }
       if (Date.now() < earlyUntil) return;
-      pending = true; send({ type: 'buzz' }); render();
+      pending = true; render();
+      const clueKey = P.clue && keyOf(P.clue.c, P.clue.r);
+      sendSure({ type: 'buzz' }, (p) => p.phase !== 'clue' || !p.clue || keyOf(p.clue.c, p.clue.r) !== clueKey || !!p.buzz.winner || !p.buzz.open, 3);
       setTimeout(() => { pending = false; render(); }, 1500);
     }
 
@@ -854,7 +875,7 @@
       const box = h('div', { class: 'wager' }, h('div', { class: 'pcat' }, 'Final Round · ' + C.final.category));
       if (max === 0) {
         box.append(h('p', { class: 'pmsg' }, 'You have $0, so there’s nothing to bet this time. You can still answer for bragging rights!'));
-        if (!locked) box.append(h('button', { class: 'btn big go', onclick: () => { myWager = 0; send({ type: 'wager', amount: 0 }); } }, 'OK'));
+        if (!locked) box.append(h('button', { class: 'btn big go', onclick: () => { myWager = 0; sendSure({ type: 'wager', amount: 0 }, (p) => p.phase !== 'final_cat' || !!p.final.locked[pid]); } }, 'OK'));
         else box.append(h('div', { class: 'pmsg big' }, '🔒 Ready'));
         return box;
       }
@@ -875,7 +896,7 @@
           h('button', { class: 'btn sm', onclick: () => set(0) }, '$0'),
           h('button', { class: 'btn sm', onclick: () => set(Math.floor(max / 2)) }, 'Half'),
           h('button', { class: 'btn sm', onclick: () => set(max) }, 'All in!')),
-        h('button', { class: 'btn big go', onclick: () => { store.set('jp_wager_' + ROOM, myWager); editingWager = false; send({ type: 'wager', amount: myWager }); render(true); } }, '🔒 Lock in my bet'),
+        h('button', { class: 'btn big go', onclick: () => { store.set('jp_wager_' + ROOM, myWager); editingWager = false; sendSure({ type: 'wager', amount: myWager }, (p) => p.phase !== 'final_cat' || !!p.final.locked[pid]); render(true); } }, '🔒 Lock in my bet'),
         h('p', { class: 'pmsg small' }, 'Right answer: you win your bet. Wrong: you lose it.'));
       return box;
     }
@@ -892,7 +913,7 @@
       if (f.timeUp) { box.append(h('div', { class: 'pmsg big' }, answered ? '✍️ Answer sent' : 'No answer sent')); return box; }
       const inp = h('input', { class: 'ans', type: 'text', maxlength: 80, placeholder: 'Type your answer', value: draft, autocomplete: 'off', autocapitalize: 'sentences' });
       inp.addEventListener('input', () => { draft = inp.value; store.set('jp_draft_' + ROOM, draft); });
-      const submit = () => { draft = inp.value.trim(); if (!draft) return; store.set('jp_draft_' + ROOM, draft); editingAnswer = false; send({ type: 'answer', text: draft }); inp.blur(); render(true); };
+      const submit = () => { draft = inp.value.trim(); if (!draft) return; store.set('jp_draft_' + ROOM, draft); editingAnswer = false; sendSure({ type: 'answer', text: draft }, (p) => p.phase !== 'final_clue' || !!p.final.answered[pid]); inp.blur(); render(true); };
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
       box.append(h('p', { class: 'pmsg' }, 'Read the clue on the TV.'), inp, h('button', { class: 'btn big go', onclick: submit }, 'Send answer'));
       return box;
@@ -920,7 +941,8 @@
     app.replaceChildren(h('div', { class: 'landing' },
       h('div', { class: 'logo big' }, C.title),
       h('p', {}, 'Christmas trivia for ' + PLAYERS.map((p) => p.name).join(', ').replace(/, ([^,]*)$/, ' & $1')),
-      want ? null : h('a', { class: 'btn big go', href: '?v=board' }, '📺 This is the game board (iPad)'),
+      (() => { const last = store.get('jp_last'); return last && last.r ? h('a', { class: 'btn big go', href: urlFor(last.v, last.r) }, `↩︎ Rejoin room ${last.r} as ${last.v === 'host' ? 'the host' : 'a player'}`) : null; })(),
+      want ? null : h('a', { class: 'btn big' + (store.get('jp_last') ? '' : ' go'), href: '?v=board' }, '📺 This is the game board (iPad)'),
       h('div', { class: 'joinbox' },
         h('p', {}, want === 'host' ? 'Enter the room code shown on the TV:' : 'Joining from a phone? Enter the room code on the TV:'),
         code,

@@ -245,3 +245,10 @@ body.keyview #app { height: auto; }
 .krow { display: grid; grid-template-columns: 44px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px solid #eee; break-inside: avoid; }
 .ka { font-weight: 700; color: #0a5a2a; }
 .ka i { font-weight: 400; color: #555; }
+
+.roomfix { position: fixed; left: 1.5vmin; bottom: 1.2vmin; z-index: 18; font: 500 clamp(12px, 2vmin, 22px) 'Oswald'; letter-spacing: 0.08em; color: #cfe0ffcc; background: #0008; border: 1px solid #fff3; border-radius: 3vmin; padding: 0.5vmin 1.6vmin; }
+.roomfix b { color: #fff; }
+.roomfix.atop { bottom: auto; left: auto; top: 1.6vmin; right: 1.8vmin; }
+.qrpop { position: fixed; inset: 0; z-index: 40; background: #050c1ef2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3vmin; }
+.qrpop-in { display: flex; gap: 6vmin; }
+.qrpop .qrwrap .qr { width: 36vmin; height: 36vmin; }
