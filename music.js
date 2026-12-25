@@ -275,6 +275,18 @@ window.JPAudio = (() => {
       INST.bass(sfxBus, t, 131, 0.9, 1.2); INST.bass(sfxBus, t + 0.9, 98, 1.2, 1.2);
       for (let i = 0; i < 6; i++) INST.sleigh(sfxBus, t + 0.9 + i * 0.09, 1 - i * 0.12);
     }),
+    dailyDouble: S((t) => {
+      const s = ctx.createBufferSource(); s.buffer = noiseBuf;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.5;
+      f.frequency.setValueAtTime(200, t); f.frequency.exponentialRampToValueAtTime(6000, t + 0.6);
+      const g = ctx.createGain(); env(g, t, 0.4, 0.35, 0.4);
+      s.connect(f); f.connect(g); g.connect(sfxBus); s.start(t); s.stop(t + 1.1);
+      const up = [523, 659, 784, 1047, 1319, 1568, 2093];
+      up.forEach((fr, i) => INST.bell(sfxBus, t + 0.5 + i * 0.06, fr, 1, 1.1));
+      [523, 659, 784, 1047].forEach((fr) => { INST.box(sfxBus, t + 1.0, fr, 1, 1.1); INST.bell(sfxBus, t + 1.0, fr * 2, 1, 0.5); });
+      INST.bass(sfxBus, t + 1.0, 131, 1.2, 1.3);
+      for (let i = 0; i < 8; i++) INST.sleigh(sfxBus, t + 0.5 + i * 0.08, 1.1 - i * 0.1);
+    }),
     cleared: S((t) => { bellChord(t, [784, 988, 1175, 1568, 1976], 0.07, 1); [0, 0.15, 0.3].forEach((d) => INST.sleigh(sfxBus, t + d, 1)); }),
   };
 

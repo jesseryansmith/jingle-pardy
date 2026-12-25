@@ -214,15 +214,26 @@
       else main.append(h('div', { class: 'h-row' }, confirmBtn('Skip to Final Round', 'btn sm', () => send({ type: 'startFinal' }))));
     }
 
+    if (P.phase === 'dd_wager') {
+      const w = P.clue.wager, who = P.control;
+      main.append(h('div', { class: 'h-buzzed', style: `--pc:${pColor(who)}` }, '🎉 Daily Double!'),
+        h('p', { class: 'h-note' }, h('b', {}, pName(who)), w == null ? ` is betting (up to $${P.clue.ddMax})…` : ` bets $${w}.`));
+      const inp = h('input', { type: 'number', inputmode: 'numeric', min: 0, max: P.clue.ddMax, placeholder: `0–${P.clue.ddMax}`, value: w != null ? w : '' });
+      main.append(h('div', { class: 'h-wager', style: `--pc:${pColor(who)}` }, h('span', {}, local ? 'Their bet' : 'Or enter it'), inp,
+        h('button', { class: 'btn sm', onclick: () => send({ type: 'ddWager', amount: +inp.value || 0 }) }, 'Set')));
+      if (w != null) main.append(h('button', { class: 'btn big go', onclick: () => send({ type: 'ddShow' }) }, 'Show the clue'));
+      main.append(h('div', { class: 'h-row' }, confirmBtn('Cancel (back to board)', 'btn sm', () => send({ type: 'cancelClue' }))));
+    }
+
     if (P.phase === 'clue') {
-      const cat = C.categories[P.clue.c], cl = clueOf(P.clue.c, P.clue.r), val = VALUES[P.clue.r], b = P.buzz;
-      main.append(h('div', { class: 'h-cluehead' }, `${cat.name} · $${val}`), h('div', { class: 'h-clue' }, cl.q));
+      const cat = C.categories[P.clue.c], cl = clueOf(P.clue.c, P.clue.r), val = VALUES[P.clue.r], b = P.buzz, dd = !!P.clue.dd;
+      main.append(h('div', { class: 'h-cluehead' }, dd ? `${cat.name} · Daily Double · bet $${P.clue.wager}` : `${cat.name} · $${val}`), h('div', { class: 'h-clue' }, cl.q));
       if (!local) main.append(h('div', { class: 'h-answer' }, h('small', {}, 'Answer'), h('div', {}, cl.a), cl.note ? h('div', { class: 'h-anote' }, cl.note) : null));
       else main.append(h('p', { class: 'h-note' }, 'Answers are on your answer key, so they don’t show up on the TV.'));
       if (!b.open && !b.winner) {
         main.append(h('p', { class: 'h-note' }, 'Read the clue out loud, then:'), h('button', { class: 'btn big go', onclick: () => send({ type: 'openBuzz' }) }, '🔔 Open buzzers'));
       } else if (b.winner) {
-        main.append(h('div', { class: 'h-buzzed', style: `--pc:${pColor(b.winner)}` }, `${pName(b.winner)} buzzed in!`),
+        main.append(h('div', { class: 'h-buzzed', style: `--pc:${pColor(b.winner)}` }, dd ? `${pName(b.winner)}'s Daily Double` : `${pName(b.winner)} buzzed in!`),
           h('div', { class: 'h-judge' },
             h('button', { class: 'btn big yes', onclick: () => send({ type: 'judge', correct: true }) }, '✓ Right'),
             h('button', { class: 'btn big no', onclick: () => send({ type: 'judge', correct: false }) }, '✗ Wrong')));
@@ -231,14 +242,14 @@
           b.locked.length ? h('div', { class: 'h-sub' }, 'Already tried: ' + b.locked.map(pName).join(', ')) : null));
       }
       main.append(h('div', { class: 'h-row' },
-        h('button', { class: 'btn', onclick: () => send({ type: 'noAnswer' }) }, 'Nobody got it → show answer'),
+        dd ? null : h('button', { class: 'btn', onclick: () => send({ type: 'noAnswer' }) }, 'Nobody got it → show answer'),
         confirmBtn('Cancel clue', 'btn sm', () => send({ type: 'cancelClue' }))));
     }
 
     if (P.phase === 'reveal') {
       const cl = clueOf(P.clue.c, P.clue.r), res = P.result || {};
       main.append(h('div', { class: 'h-answer' }, h('small', {}, 'Answer'), h('div', {}, cl.a)),
-        h('p', { class: 'h-note' }, res.pid ? `${pName(res.pid)} +$${res.value}` : 'Nobody got it — no money changes hands.'),
+        h('p', { class: 'h-note' }, res.pid ? `${pName(res.pid)} ${res.dd && !res.correct ? '−' : '+'}$${res.value}` : 'Nobody got it — no money changes hands.'),
         h('button', { class: 'btn big go', onclick: () => send({ type: 'back' }) }, 'Back to the board'));
     }
 
@@ -347,6 +358,7 @@
     let S = store.get(SK) || initial();
     S.room = ROOM;
     if (!S.audio) S.audio = { music: true, sfx: true };
+    if (S.phase !== 'lobby' && S.dd === undefined) S.dd = pickDD();
     let hist = store.get(HK, []);
     let online = {}, conn = 'CONNECTING', sheetOpen = false, qrOpen = false, started = false, lastTick = -1, lastScene = '';
 
@@ -364,9 +376,18 @@
     setInterval(broadcast, 3000);
 
     const score = (pid) => S.players.find((p) => p.id === pid);
+    // Daily Double: hidden on a random unused $6/$8/$10 clue
+    function pickDD() {
+      const opts = [];
+      C.categories.forEach((_, c) => VALUES.forEach((v, r) => { if (r >= 2 && !S.used[keyOf(c, r)]) opts.push(keyOf(c, r)); }));
+      return opts.length ? opts[Math.floor(Math.random() * opts.length)] : null;
+    }
+    const ddMax = (pid) => Math.max(score(pid).score, Math.max(...VALUES));
     function view(full) {
       const P = JSON.parse(JSON.stringify(S));
       P.online = online; P.histLen = hist.length;
+      if (!full) delete P.dd;
+      if (P.clue && P.clue.dd) P.clue.ddMax = ddMax(S.control);
       if (P.final) {
         const f = P.final;
         f.locked = {}; Object.keys(S.final.wagers).forEach((k) => { f.locked[k] = true; });
@@ -399,16 +420,26 @@
 
     function exec(m, isHost) {
       const t = m.type;
-      if (!isHost && !['buzz', 'wager', 'answer'].includes(t)) return false;
+      if (!isHost && !['buzz', 'wager', 'answer', 'ddWager'].includes(t)) return false;
       switch (t) {
         case 'start':
           if (S.phase !== 'lobby') return false;
-          S.phase = 'board'; S.control = PLAYERS[Math.floor(Math.random() * PLAYERS.length)].id; SFX.fanfare(); holdMusicUntil = Date.now() + 2000; return true;
+          S.phase = 'board'; S.control = PLAYERS[Math.floor(Math.random() * PLAYERS.length)].id; S.dd = pickDD(); SFX.fanfare(); holdMusicUntil = Date.now() + 2000; return true;
         case 'pick': {
           const k = keyOf(m.c, m.r);
           if (S.phase !== 'board' || S.used[k] || !C.categories[m.c] || VALUES[m.r] == null) return false;
-          S.phase = 'clue'; S.clue = { c: m.c, r: m.r }; S.buzz = { open: false, winner: null, locked: [] }; S.result = null; SFX.pick(); return true;
+          S.buzz = { open: false, winner: null, locked: [] }; S.result = null;
+          if (k === S.dd) { S.phase = 'dd_wager'; S.clue = { c: m.c, r: m.r, dd: true, wager: null }; SFX.dailyDouble(); holdMusicUntil = Date.now() + 2600; return true; }
+          S.phase = 'clue'; S.clue = { c: m.c, r: m.r }; SFX.pick(); return true;
         }
+        case 'ddWager': {
+          if (S.phase !== 'dd_wager') return false;
+          if (!isHost && m.pid !== S.control) return false;
+          S.clue.wager = Math.max(0, Math.min(ddMax(S.control), Math.floor(+m.amount || 0))); return true;
+        }
+        case 'ddShow':
+          if (S.phase !== 'dd_wager' || S.clue.wager == null) return false;
+          S.phase = 'clue'; S.buzz = { open: false, winner: S.control, locked: [] }; SFX.pick(); return true;
         case 'openBuzz':
           if (S.phase !== 'clue' || S.buzz.open || S.buzz.winner) return false;
           S.buzz.open = true; SFX.open(); return true;
@@ -418,6 +449,12 @@
         case 'judge': {
           if (S.phase !== 'clue' || !S.buzz.winner) return false;
           const w = S.buzz.winner, val = VALUES[S.clue.r];
+          if (S.clue.dd) {
+            const bet = S.clue.wager || 0;
+            score(w).score += m.correct ? bet : -bet; S.used[keyOf(S.clue.c, S.clue.r)] = true;
+            S.phase = 'reveal'; S.result = { pid: w, value: bet, dd: true, correct: !!m.correct };
+            m.correct ? SFX.correct() : SFX.wrong(); return true;
+          }
           if (m.correct) {
             score(w).score += val; S.control = w; S.used[keyOf(S.clue.c, S.clue.r)] = true;
             S.phase = 'reveal'; S.result = { pid: w, value: val }; SFX.correct();
@@ -428,10 +465,10 @@
           return true;
         }
         case 'noAnswer':
-          if (S.phase !== 'clue') return false;
+          if (S.phase !== 'clue' || (S.clue && S.clue.dd)) return false;
           S.used[keyOf(S.clue.c, S.clue.r)] = true; S.phase = 'reveal'; S.result = { pid: null }; S.buzz.open = false; SFX.none(); return true;
         case 'cancelClue':
-          if (S.phase !== 'clue') return false;
+          if (S.phase !== 'clue' && S.phase !== 'dd_wager') return false;
           S.phase = 'board'; S.clue = null; S.buzz = { open: false, winner: null, locked: [] }; return true;
         case 'back':
           if (S.phase !== 'reveal') return false;
@@ -530,7 +567,7 @@
 
     function boardScreen(P) {
       if (P.phase === 'lobby') return lobby(P);
-      if (['board', 'clue', 'reveal'].includes(P.phase)) {
+      if (['board', 'clue', 'reveal', 'dd_wager'].includes(P.phase)) {
         const wrap = h('div', { class: 'bwrap' },
           h('header', { class: 'bhead' },
             h('div', { class: 'logo' }, C.title),
@@ -540,6 +577,7 @@
         const out = [wrap];
         if (P.phase === 'clue') out.push(clueOverlay(P));
         if (P.phase === 'reveal') out.push(revealOverlay(P));
+        if (P.phase === 'dd_wager') out.push(ddOverlay(P));
         return h('div', {}, out);
       }
       if (P.phase === 'final_cat') return finalCat(P);
@@ -586,16 +624,28 @@
       return g;
     }
 
+    function ddOverlay(P) {
+      const cat = C.categories[P.clue.c], w = P.clue.wager, who = P.control;
+      return h('div', { class: 'overlay dd' },
+        h('div', { class: 'ohead' }, h('span', {}, cat.name), h('span', { class: 'oval' }, '$' + VALUES[P.clue.r])),
+        h('div', { class: 'otext' },
+          h('div', { class: 'ddtitle' }, 'Daily Double!'),
+          h('div', { class: 'ddsub' }, h('b', { style: `color:${pColor(who)}` }, pName(who)),
+            w == null ? ` — how much will you bet? (up to $${P.clue.ddMax})` : ` bets $${w}!`)),
+        h('div', { class: 'buzzbar' + (w == null ? '' : ' open') }, w == null ? (P.local ? 'Tell the host your bet' : 'Place your bet on your phone') : 'Here comes the clue…'));
+    }
+
     function clueOverlay(P) {
       const cat = C.categories[P.clue.c], cl = clueOf(P.clue.c, P.clue.r), b = P.buzz;
       let bar;
-      if (b.winner) bar = h('div', { class: 'buzzbar winner', style: `--pc:${pColor(b.winner)}` }, pName(b.winner) + '!');
+      if (P.clue.dd) bar = h('div', { class: 'buzzbar winner', style: `--pc:${pColor(b.winner)}` }, `${pName(b.winner)} · Daily Double · $${P.clue.wager}`);
+      else if (b.winner) bar = h('div', { class: 'buzzbar winner', style: `--pc:${pColor(b.winner)}` }, pName(b.winner) + '!');
       else if (b.open) bar = h('div', { class: 'buzzbar open' }, '🔔 Buzz in!', b.locked.length ? h('span', { class: 'lockedout' }, ' (not ' + b.locked.map(pName).join(' or ') + ')') : null);
       else bar = h('div', { class: 'buzzbar' }, 'Listen up…');
       const ov = h('div', { class: 'overlay clue' },
-        h('div', { class: 'ohead' }, h('span', {}, cat.name), h('span', { class: 'oval' }, '$' + VALUES[P.clue.r])),
+        h('div', { class: 'ohead' }, h('span', {}, cat.name), h('span', { class: 'oval' }, P.clue.dd ? 'Daily Double' : '$' + VALUES[P.clue.r])),
         h('div', { class: 'otext' }, cl.q), bar);
-      if (P.local) {
+      if (P.local && !P.clue.dd) {
         ov.append(h('div', { class: 'pads' }, P.players.map((pl) => {
           const out = b.locked.includes(pl.id);
           const pad = h('button', { class: 'pad' + (out ? ' out' : '') + (b.winner === pl.id ? ' won' : ''), style: `--pc:${pColor(pl.id)}` }, pName(pl.id));
@@ -611,7 +661,7 @@
       return h('div', { class: 'overlay reveal' },
         h('div', { class: 'ohead' }, h('span', {}, cat.name), h('span', { class: 'oval' }, '$' + VALUES[P.clue.r])),
         h('div', { class: 'otext' }, h('div', { class: 'olabel' }, 'The answer'), h('div', { class: 'oanswer' }, cl.a)),
-        res.pid ? h('div', { class: 'buzzbar winner', style: `--pc:${pColor(res.pid)}` }, `+$${res.value} for ${pName(res.pid)}! 🎉`)
+        res.pid ? h('div', { class: 'buzzbar winner', style: `--pc:${pColor(res.pid)}` }, res.dd && !res.correct ? `−$${res.value} for ${pName(res.pid)}` : `+$${res.value} for ${pName(res.pid)}! 🎉`)
           : h('div', { class: 'buzzbar' }, 'Nobody got this one'));
     }
 
@@ -673,6 +723,7 @@
       if (S.phase === 'lobby') track = 'lobby';
       else if (S.phase === 'board' && bg) { track = 'background'; level = 0.8; }
       else if (S.phase === 'clue' && bg) { track = 'background'; level = 0.4; }
+      else if (S.phase === 'dd_wager' && bg) { track = 'background'; level = 0.5; }
       else if (S.phase === 'reveal' && bg) { track = 'background'; level = 0.65; }
       else if (S.phase === 'final_cat') track = 'betting';
       else if (S.phase === 'final_clue' && !S.final.timeUp && S.final.endsAt - Date.now() > (C.finalSeconds - 2) * 1000) track = 'think';
@@ -752,7 +803,7 @@
     let P = null, conn = 'CONNECTING', lastKey = '', gid = null, lastV = -1;
     let pending = false, earlyUntil = 0, tooEarly = false;
     let myWager = store.get('jp_wager_' + ROOM, 0), editingWager = false;
-    let draft = store.get('jp_draft_' + ROOM, ''), editingAnswer = false;
+    let draft = store.get('jp_draft_' + ROOM, ''), editingAnswer = false, ddAmt = 0, ddKey = '';
     keepAwake();
     const rt = connect('player', pid, {
       state: (p) => {
@@ -777,7 +828,7 @@
     const me = () => P.players.find((p) => p.id === pid) || { score: 0 };
 
     function render(force) {
-      const key = [P && P.gid, P && P.v, pid, conn, pending, tooEarly, myWager, editingWager, editingAnswer].join('|');
+      const key = [P && P.gid, P && P.v, pid, conn, pending, tooEarly, myWager, editingWager, editingAnswer, ddAmt].join('|');
       if (!force && key === lastKey) return; lastKey = key;
       app.replaceChildren(screen());
       document.body.style.setProperty('--pc', pid ? pColor(pid) : '#ffd25a');
@@ -834,10 +885,14 @@
             : h('div', { class: 'pmsg' }, `${pName(P.control)} is picking…`),
           buzzer('dim', 'Get ready'));
           break;
+        case 'dd_wager':
+          body.append(P.control === pid ? ddWagerUI() : h('div', { class: 'pmsg big' }, `🎉 ${pName(P.control)} found the Daily Double!`, h('div', { class: 'pmsg' }, 'Only they can answer this one.')));
+          break;
         case 'clue': {
           const cat = C.categories[P.clue.c], b = P.buzz;
-          body.append(h('div', { class: 'pcat' }, `${cat.name} · $${VALUES[P.clue.r]}`));
-          if (b.winner === pid) body.append(buzzer('won', 'You’re up!', 'Say your answer out loud'));
+          body.append(h('div', { class: 'pcat' }, P.clue.dd ? `${cat.name} · Daily Double · $${P.clue.wager}` : `${cat.name} · $${VALUES[P.clue.r]}`));
+          if (P.clue.dd) body.append(b.winner === pid ? buzzer('won', 'Your Daily Double!', 'Say your answer out loud') : buzzer('dim', pName(b.winner), 'is answering the Daily Double'));
+          else if (b.winner === pid) body.append(buzzer('won', 'You’re up!', 'Say your answer out loud'));
           else if (b.winner) body.append(buzzer('dim', pName(b.winner), 'buzzed in first'));
           else if (b.locked.includes(pid)) body.append(buzzer('dim', 'Locked out', 'you already tried this one'));
           else if (tooEarly) body.append(buzzer('early', 'Too early!', 'wait for the buzzers to open'));
@@ -848,7 +903,7 @@
         }
         case 'reveal': {
           const res = P.result || {};
-          body.append(h('div', { class: 'pmsg big' }, res.pid === pid ? `+$${res.value}! 🎉` : res.pid ? `${pName(res.pid)} got it` : 'Nobody got that one'),
+          body.append(h('div', { class: 'pmsg big' }, res.dd ? (res.pid === pid ? (res.correct ? `+$${res.value}! 🎉` : `−$${res.value}`) : `${pName(res.pid)} ${res.correct ? 'won' : 'lost'} $${res.value}`) : res.pid === pid ? `+$${res.value}! 🎉` : res.pid ? `${pName(res.pid)} got it` : 'Nobody got that one'),
             h('p', { class: 'pmsg' }, 'Answer: ', clueOf(P.clue.c, P.clue.r).a));
           break;
         }
@@ -868,6 +923,27 @@
         }
       }
       return out;
+    }
+
+    function ddWagerUI() {
+      const max = P.clue.ddMax, w = P.clue.wager, cat = C.categories[P.clue.c];
+      const k = keyOf(P.clue.c, P.clue.r);
+      if (ddKey !== k) { ddKey = k; ddAmt = 0; }
+      const box = h('div', { class: 'wager' }, h('div', { class: 'pmsg big' }, '🎉 Daily Double!'), h('div', { class: 'pcat' }, cat.name));
+      if (w != null) { box.append(h('div', { class: 'pmsg' }, 'Bet locked:'), h('div', { class: 'pwin' }, money(w)), h('p', { class: 'pmsg' }, 'Watch the TV — the clue is coming!')); return box; }
+      const set = (v) => { ddAmt = Math.max(0, Math.min(max, v)); render(); };
+      box.append(h('p', { class: 'pmsg' }, `Only you answer this one. Bet $0 up to $${max}.`),
+        h('div', { class: 'wrow' },
+          h('button', { class: 'btn step', onclick: () => set(ddAmt - 1) }, '−'),
+          h('div', { class: 'wamt' }, money(ddAmt)),
+          h('button', { class: 'btn step', onclick: () => set(ddAmt + 1) }, '+')),
+        h('div', { class: 'wquick' },
+          h('button', { class: 'btn sm', onclick: () => set(0) }, '$0'),
+          h('button', { class: 'btn sm', onclick: () => set(Math.floor(max / 2)) }, 'Half'),
+          h('button', { class: 'btn sm', onclick: () => set(max) }, 'All in!')),
+        h('button', { class: 'btn big go', onclick: () => sendSure({ type: 'ddWager', amount: ddAmt }, (p) => p.phase !== 'dd_wager' || p.clue.wager != null) }, '🔒 Lock in my bet'),
+        h('p', { class: 'pmsg small' }, 'Right answer: you win your bet. Wrong: you lose it.'));
+      return box;
     }
 
     function wagerUI() {
