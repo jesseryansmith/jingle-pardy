@@ -11,9 +11,9 @@ window.JP = {
   finalSeconds: 30,
 
   players: [
-    { id: "ava",   name: "Ava",   color: "#e5484d" },
-    { id: "aubry", name: "Aubry", color: "#2fb36d" },
-    { id: "wyatt", name: "Wyatt", color: "#3d9bff" },
+    { id: "ava",   name: "Shane", color: "#e5484d" },
+    { id: "aubry", name: "Rachel", color: "#2fb36d" },
+    { id: "wyatt", name: "Aaron", color: "#3d9bff" },
   ],
 
   categories: [
